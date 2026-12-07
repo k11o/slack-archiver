@@ -14,7 +14,25 @@ const ssm = new SSMClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const MAX_INDEX_RETRIES = 3;
 const MAX_TRANSACTION_WRITES = 49;
+const RETRYABLE_ERROR_NAMES = new Set([
+  'TransactionConflictException',
+  'ProvisionedThroughputExceededException',
+  'RequestLimitExceeded',
+  'ThrottlingException',
+]);
 let cachedSigningSecret;
+
+function isRetryableError(error) {
+  return RETRYABLE_ERROR_NAMES.has(error?.name);
+}
+
+function defaultSleep(ms) {
+  return new Promise((resolve) => { setTimeout(resolve, ms); });
+}
+
+function retryDelay(attempt) {
+  return Math.min((20 * (2 ** attempt)) + Math.floor(Math.random() * 10), 200);
+}
 
 async function getSigningSecret() {
   if (cachedSigningSecret) return cachedSigningSecret;
@@ -26,7 +44,7 @@ async function getSigningSecret() {
   return cachedSigningSecret;
 }
 
-function createHandler({ getSigningSecret: loadSigningSecret, ddbSend }) {
+function createHandler({ getSigningSecret: loadSigningSecret, ddbSend, sleep }) {
   return async (event) => {
     const { rawBody, body } = parseBody(event);
     const signingSecret = await loadSigningSecret();
@@ -53,8 +71,8 @@ function createHandler({ getSigningSecret: loadSigningSecret, ddbSend }) {
     const incoming = toMessageChange({ body, slackEvent, teamId, channelId });
     if (!incoming) return { statusCode: 200, body: 'ignored' };
 
-    const message = await writeNewerMessage({ incoming, ddbSend });
-    await reconcileSearchIndex({ message, ddbSend });
+    const message = await writeNewerMessage({ incoming, ddbSend, sleep });
+    await reconcileSearchIndex({ message, ddbSend, sleep });
     return { statusCode: 200, body: 'ok' };
   };
 }
@@ -131,7 +149,12 @@ function toMessageChange({ body, slackEvent, teamId, channelId }) {
   };
 }
 
-async function writeNewerMessage({ incoming, ddbSend, now = () => new Date() }) {
+async function writeNewerMessage({
+  incoming,
+  ddbSend,
+  now = () => new Date(),
+  sleep = defaultSleep,
+}) {
   const { teamId, channelId, ts } = incoming;
   const pk = `workspace#${teamId}#channel#${channelId}`;
   const sk = `ts#${ts}`;
@@ -183,6 +206,11 @@ async function writeNewerMessage({ incoming, ddbSend, now = () => new Date() }) 
       }));
       return message;
     } catch (error) {
+      if (isRetryableError(error)) {
+        if (attempt === MAX_INDEX_RETRIES - 1) throw error;
+        await sleep(retryDelay(attempt));
+        continue;
+      }
       if (error.name !== 'ConditionalCheckFailedException') throw error;
     }
   }
@@ -254,6 +282,7 @@ async function reconcileSearchIndex({
   ddbSend,
   messagesTable = process.env.MESSAGES_TABLE,
   indexTable = process.env.SEARCH_INDEX_TABLE,
+  sleep = defaultSleep,
 }) {
   const { pk, sk } = message;
   const key = { pk, sk };
@@ -335,6 +364,11 @@ async function reconcileSearchIndex({
       }));
       return desired.length;
     } catch (error) {
+      if (isRetryableError(error)) {
+        if (attempt === MAX_INDEX_RETRIES - 1) throw error;
+        await sleep(retryDelay(attempt));
+        continue;
+      }
       if (error.name !== 'TransactionCanceledException'
         && error.name !== 'ConditionalCheckFailedException') throw error;
     }

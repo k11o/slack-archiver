@@ -75,3 +75,8 @@ Primary access pattern: load one asynchronous export by its opaque job ID.
 Export jobs deliberately use opaque job IDs rather than a workspace query index.
 The Web API loads the job by ID and then verifies both `team_id` and `user_id`
 before returning any status or download URL.
+
+Transient DynamoDB conflicts during a message write or search-index reconciliation
+(such as `TransactionConflictException`, throttling, or throughput limits) are retried
+in-function with a bounded exponential backoff. The Slack event fails, so Slack retries
+it, only after that retry budget is exhausted.
