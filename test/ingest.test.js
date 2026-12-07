@@ -94,6 +94,25 @@ function transactionConflict() {
   return Object.assign(new Error('transaction conflict'), { name: 'TransactionConflictException' });
 }
 
+function transactionCanceled(reasons) {
+  return Object.assign(new Error('transaction canceled'), {
+    name: 'TransactionCanceledException',
+    CancellationReasons: reasons,
+  });
+}
+
+function recordingSleep() {
+  const delays = [];
+  return { delays, sleep: async (ms) => { delays.push(ms); } };
+}
+
+function assertBackoff(delays) {
+  assert.ok(delays.every((ms) => ms > 0), `delays must be positive: ${delays}`);
+  for (let i = 1; i < delays.length; i += 1) {
+    assert.ok(delays[i] >= delays[i - 1], `delays must be non-decreasing: ${delays}`);
+  }
+}
+
 function storedMessage({ text, revisionTs, searchTokens, indexTokens }) {
   const pk = 'workspace#T123#channel#C123';
   const ts = '1710000001.000000';
@@ -551,6 +570,94 @@ test('writeNewerMessage rethrows a persistent TransactionConflictException after
     { name: 'TransactionConflictException' },
   );
 
-  assert.equal(putAttempts, 3);
+  assert.equal(putAttempts, 5);
   assert.equal(ddb.records.size, 0);
+});
+
+function reconcileFixture({ seedIndex = true } = {}) {
+  const record = storedMessage({
+    text: 'new phrase',
+    revisionTs: 1710000004,
+    searchTokens: ['new', 'phrase'],
+    indexTokens: ['old', 'new', 'phrase'],
+  });
+  const ddb = memoryDdb({ messages: [record] });
+  if (seedIndex) {
+    for (const token of ['old', 'new', 'phrase']) ddb.indexes.set(indexKey('T123', token), {});
+  }
+  return { record, ddb };
+}
+
+function reconcile(record, ddbSend, sleep) {
+  return reconcileSearchIndex({
+    message: { pk: record.pk, sk: record.sk },
+    ddbSend,
+    sleep,
+    messagesTable: TABLES.messages,
+    indexTable: TABLES.index,
+  });
+}
+
+test('reconcileSearchIndex backs off and retries a TransactionConflict cancellation', async () => {
+  const { record, ddb } = reconcileFixture();
+  let conflicts = 0;
+  const { delays, sleep } = recordingSleep();
+  const count = await reconcile(record, async (command) => {
+    if (command.constructor.name === 'TransactWriteCommand' && conflicts === 0) {
+      conflicts += 1;
+      throw transactionCanceled([{ Code: 'None' }, { Code: 'TransactionConflict' }]);
+    }
+    return ddb.send(command);
+  }, sleep);
+
+  assert.deepEqual([conflicts, count], [1, 2]);
+  assert.deepEqual(
+    [...ddb.indexes.keys()].sort(),
+    [indexKey('T123', 'new'), indexKey('T123', 'phrase')].sort(),
+  );
+  assert.equal(delays.length, 1);
+  assertBackoff(delays);
+});
+
+test('reconcileSearchIndex rethrows a persistent TransactionConflict cancellation after the retry budget', async () => {
+  const { record, ddb } = reconcileFixture({ seedIndex: false });
+  const conflict = transactionCanceled([{ Code: 'TransactionConflict' }]);
+  let transactions = 0;
+  const { delays, sleep } = recordingSleep();
+  await assert.rejects(
+    reconcile(record, async (command) => {
+      if (command.constructor.name !== 'TransactWriteCommand') return ddb.send(command);
+      transactions += 1;
+      throw conflict;
+    }, sleep),
+    (error) => error === conflict,
+  );
+
+  assert.equal(transactions, 5);
+  assert.equal(delays.length, 4);
+  assertBackoff(delays);
+  assert.equal(ddb.indexes.size, 0);
+});
+
+test('reconcileSearchIndex converges after retrying a conflict on the index_tokens update', async () => {
+  const { record, ddb } = reconcileFixture();
+  let updates = 0;
+  const { delays, sleep } = recordingSleep();
+  const count = await reconcile(record, async (command) => {
+    if (command.constructor.name === 'UpdateCommand' && updates === 0) {
+      updates += 1;
+      throw transactionConflict();
+    }
+    return ddb.send(command);
+  }, sleep);
+
+  assert.deepEqual([updates, count], [1, 2]);
+  const stored = ddb.records.get(keyOf(record));
+  assert.deepEqual(stored.index_tokens, stored.search_tokens);
+  assert.deepEqual(
+    [...ddb.indexes.keys()].sort(),
+    [indexKey('T123', 'new'), indexKey('T123', 'phrase')].sort(),
+  );
+  assert.equal(delays.length, 1);
+  assertBackoff(delays);
 });

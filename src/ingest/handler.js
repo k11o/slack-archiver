@@ -12,8 +12,11 @@ const { normalizeText, tokenize, tokenizeLegacy, isIndexableToken } = require('.
 
 const ssm = new SSMClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-const MAX_INDEX_RETRIES = 3;
+const MAX_WRITE_ATTEMPTS = 5;
 const MAX_TRANSACTION_WRITES = 49;
+const RETRY_BASE_DELAY_MS = 50;
+const RETRY_MAX_DELAY_MS = 250;
+const RETRY_JITTER_MS = 25;
 const RETRYABLE_ERROR_NAMES = new Set([
   'TransactionConflictException',
   'ProvisionedThroughputExceededException',
@@ -23,7 +26,10 @@ const RETRYABLE_ERROR_NAMES = new Set([
 let cachedSigningSecret;
 
 function isRetryableError(error) {
-  return RETRYABLE_ERROR_NAMES.has(error?.name);
+  if (RETRYABLE_ERROR_NAMES.has(error?.name)) return true;
+  return error?.name === 'TransactionCanceledException'
+    && Array.isArray(error.CancellationReasons)
+    && error.CancellationReasons.some((reason) => reason?.Code === 'TransactionConflict');
 }
 
 function defaultSleep(ms) {
@@ -31,7 +37,12 @@ function defaultSleep(ms) {
 }
 
 function retryDelay(attempt) {
-  return Math.min((20 * (2 ** attempt)) + Math.floor(Math.random() * 10), 200);
+  return Math.min(RETRY_BASE_DELAY_MS * (2 ** attempt), RETRY_MAX_DELAY_MS)
+    + Math.floor(Math.random() * RETRY_JITTER_MS);
+}
+
+function isMigrationContention(error) {
+  return isRetryableError(error) || error.name === 'ConditionalCheckFailedException';
 }
 
 async function getSigningSecret() {
@@ -159,7 +170,7 @@ async function writeNewerMessage({
   const pk = `workspace#${teamId}#channel#${channelId}`;
   const sk = `ts#${ts}`;
 
-  for (let attempt = 0; attempt < MAX_INDEX_RETRIES; attempt += 1) {
+  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
     const result = await ddbSend(new GetCommand({
       TableName: process.env.MESSAGES_TABLE,
       Key: { pk, sk },
@@ -172,7 +183,11 @@ async function writeNewerMessage({
       try {
         return await migrateLegacyMessage({ existing, ddbSend });
       } catch (error) {
-        if (error.name !== 'ConditionalCheckFailedException') throw error;
+        if (!isMigrationContention(error)) throw error;
+        if (isRetryableError(error)) {
+          if (attempt === MAX_WRITE_ATTEMPTS - 1) throw error;
+          await sleep(retryDelay(attempt));
+        }
         continue;
       }
     }
@@ -183,7 +198,11 @@ async function writeNewerMessage({
         try {
           return await migrateLegacyMessage({ existing, ddbSend });
         } catch (error) {
-          if (error.name !== 'ConditionalCheckFailedException') throw error;
+          if (!isMigrationContention(error)) throw error;
+          if (isRetryableError(error)) {
+            if (attempt === MAX_WRITE_ATTEMPTS - 1) throw error;
+            await sleep(retryDelay(attempt));
+          }
           continue;
         }
       }
@@ -207,7 +226,7 @@ async function writeNewerMessage({
       return message;
     } catch (error) {
       if (isRetryableError(error)) {
-        if (attempt === MAX_INDEX_RETRIES - 1) throw error;
+        if (attempt === MAX_WRITE_ATTEMPTS - 1) throw error;
         await sleep(retryDelay(attempt));
         continue;
       }
@@ -286,7 +305,7 @@ async function reconcileSearchIndex({
 }) {
   const { pk, sk } = message;
   const key = { pk, sk };
-  for (let attempt = 0; attempt < MAX_INDEX_RETRIES; attempt += 1) {
+  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
     const result = await ddbSend(new GetCommand({
       TableName: messagesTable,
       Key: key,
@@ -365,7 +384,7 @@ async function reconcileSearchIndex({
       return desired.length;
     } catch (error) {
       if (isRetryableError(error)) {
-        if (attempt === MAX_INDEX_RETRIES - 1) throw error;
+        if (attempt === MAX_WRITE_ATTEMPTS - 1) throw error;
         await sleep(retryDelay(attempt));
         continue;
       }
