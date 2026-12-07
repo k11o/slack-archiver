@@ -23,13 +23,18 @@ const RETRYABLE_ERROR_NAMES = new Set([
   'RequestLimitExceeded',
   'ThrottlingException',
 ]);
+const RETRYABLE_CANCELLATION_CODES = new Set([
+  'TransactionConflict',
+  'ProvisionedThroughputExceeded',
+  'ThrottlingError',
+]);
 let cachedSigningSecret;
 
 function isRetryableError(error) {
   if (RETRYABLE_ERROR_NAMES.has(error?.name)) return true;
   return error?.name === 'TransactionCanceledException'
     && Array.isArray(error.CancellationReasons)
-    && error.CancellationReasons.some((reason) => reason?.Code === 'TransactionConflict');
+    && error.CancellationReasons.some((reason) => RETRYABLE_CANCELLATION_CODES.has(reason?.Code));
 }
 
 function defaultSleep(ms) {
@@ -42,7 +47,7 @@ function retryDelay(attempt) {
 }
 
 function isMigrationContention(error) {
-  return isRetryableError(error) || error.name === 'ConditionalCheckFailedException';
+  return isRetryableError(error) || error?.name === 'ConditionalCheckFailedException';
 }
 
 async function getSigningSecret() {
@@ -390,6 +395,7 @@ async function reconcileSearchIndex({
       }
       if (error.name !== 'TransactionCanceledException'
         && error.name !== 'ConditionalCheckFailedException') throw error;
+      if (attempt === MAX_WRITE_ATTEMPTS - 1) throw error;
     }
   }
 

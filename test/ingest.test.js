@@ -108,9 +108,10 @@ function recordingSleep() {
 
 function assertBackoff(delays) {
   assert.ok(delays.every((ms) => ms > 0), `delays must be positive: ${delays}`);
-  for (let i = 1; i < delays.length; i += 1) {
-    assert.ok(delays[i] >= delays[i - 1], `delays must be non-decreasing: ${delays}`);
-  }
+  delays.forEach((ms, i) => {
+    const floor = Math.min(50 * (2 ** i), 250);
+    assert.ok(ms >= floor, `delay ${i} must be at least ${floor}ms: ${delays}`);
+  });
 }
 
 function storedMessage({ text, revisionTs, searchTokens, indexTokens }) {
@@ -617,6 +618,43 @@ test('reconcileSearchIndex backs off and retries a TransactionConflict cancellat
   );
   assert.equal(delays.length, 1);
   assertBackoff(delays);
+});
+
+test('reconcileSearchIndex backs off and retries transaction-level throttling cancellations', async () => {
+  for (const Code of ['ProvisionedThroughputExceeded', 'ThrottlingError']) {
+    const { record, ddb } = reconcileFixture();
+    const throttle = transactionCanceled([{ Code: 'None' }, { Code }]);
+    let transactions = 0;
+    const { delays, sleep } = recordingSleep();
+    const count = await reconcile(record, async (command) => {
+      if (command.constructor.name !== 'TransactWriteCommand') return ddb.send(command);
+      transactions += 1;
+      if (transactions === 1) throw throttle;
+      return ddb.send(command);
+    }, sleep);
+
+    assert.deepEqual([Code, transactions, count, delays.length], [Code, 2, 2, 1]);
+    assertBackoff(delays);
+  }
+});
+
+test('reconcileSearchIndex rethrows a plain cancellation after the retry budget without backing off', async () => {
+  const { record, ddb } = reconcileFixture({ seedIndex: false });
+  const canceled = transactionCanceled([{ Code: 'ConditionalCheckFailed' }]);
+  let transactions = 0;
+  const { delays, sleep } = recordingSleep();
+  await assert.rejects(
+    reconcile(record, async (command) => {
+      if (command.constructor.name !== 'TransactWriteCommand') return ddb.send(command);
+      transactions += 1;
+      throw canceled;
+    }, sleep),
+    (error) => error === canceled,
+  );
+
+  assert.equal(transactions, 5);
+  assert.equal(delays.length, 0);
+  assert.equal(ddb.indexes.size, 0);
 });
 
 test('reconcileSearchIndex rethrows a persistent TransactionConflict cancellation after the retry budget', async () => {
