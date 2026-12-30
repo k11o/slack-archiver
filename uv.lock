@@ -35,20 +35,20 @@ wheels = [
 
 [[package]]
 name = "aws-lambda-builders"
-version = "1.72.0"
+version = "1.73.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "setuptools" },
     { name = "wheel" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/34/ef/62225401a60fcffe5df77bbdacd230df9daec47e118fe0be2f38182ea7d3/aws_lambda_builders-1.72.0.tar.gz", hash = "sha256:3ffd826f7f9c665e3aaa887ce445a35fd30bedf8d5e60c3013477852c8595339", size = 137058, upload-time = "2026-12-08T18:11:56.955Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/39/a9/15f1e85450981a3ee500af5c42d26bcfeaa7238eeb56db82d76814a3e8ad/aws_lambda_builders-1.73.0.tar.gz", hash = "sha256:220733d4f09b8cae140d690eb6d8df47d2f394afebb0c87786a8576922829edd", size = 138207, upload-time = "2026-12-22T23:02:42.887Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/11/3f/dc829cab50f20d5a4d2efe609a2239d3fc2854e4361957eceb863eccad25/aws_lambda_builders-1.72.0-py3-none-any.whl", hash = "sha256:bb76a4f3a79f04e0cd6c0dee38f05efba59383d9e29ca883073ac478720ca44a", size = 178202, upload-time = "2026-12-08T18:11:55.671Z" },
+    { url = "https://files.pythonhosted.org/packages/75/53/1044c24bb27e75a71966c5fef2629d6855272461953b6227ec5657ab01a2/aws_lambda_builders-1.73.0-py3-none-any.whl", hash = "sha256:54316efb79ebfb20df4a89b9f435f7fe2993bbd404bbe2c385c071684a56dda1", size = 179548, upload-time = "2026-12-22T23:02:41.716Z" },
 ]
 
 [[package]]
 name = "aws-sam-cli"
-version = "1.175.0"
+version = "1.176.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aws-lambda-builders" },
@@ -76,9 +76,9 @@ dependencies = [
     { name = "tzlocal" },
     { name = "watchdog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f1/60/7e2968e26cc4a913a03766f9c7c3eadba1bbcfcd0f9aa66c648450550d97/aws_sam_cli-1.175.0.tar.gz", hash = "sha256:389069390d6641fa545d91198dfddf096a6c9f64997c575dc3dca987794107e3", size = 8056455, upload-time = "2026-12-10T01:33:59.94Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/e9/3b18dca12f093bde4f08426f36c61732d07b1d68d785c74786916835764d/aws_sam_cli-1.176.0.tar.gz", hash = "sha256:f9e40577191dd7a9a402f1da11e4d712301cfc1ee9613132805c1fc26335328d", size = 8058320, upload-time = "2026-12-23T03:51:29.028Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6e/38/4f394e8488c4dc68390468a31558368c893bb2d222df63fb75a5313ecf74/aws_sam_cli-1.175.0-py3-none-any.whl", hash = "sha256:00839df4eb125f2676c04729e72917aec3ae07c76f58eedde341489b3978cfc2", size = 8419249, upload-time = "2026-12-10T01:33:57.675Z" },
+    { url = "https://files.pythonhosted.org/packages/be/ea/43bda9c41802b9c586ae7d31e86561e46f832ada5040a83179e013e81cac/aws_sam_cli-1.176.0-py3-none-any.whl", hash = "sha256:8994057c1feb455dc256254775bd87bb779badf6b0f12b5395aee939e6bbdda6", size = 8421223, upload-time = "2026-12-23T03:51:26.747Z" },
 ]
 
 [[package]]
@@ -1055,7 +1055,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aws-sam-cli", specifier = "==1.175.0" }]
+requires-dist = [{ name = "aws-sam-cli", specifier = "==1.176.0" }]
 
 [[package]]
 name = "sympy"
