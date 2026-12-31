@@ -159,7 +159,7 @@ test('exchangeSlackCode throws when Slack returns ok=false', async () => {
 
 test('renderInstallPage escapes HTML in team id and error message', () => {
   const successBody = renderInstallPage({ teamId: '<script>', isError: false });
-  assert.doesNotMatch(successBody.body, /<script>/);
+  assert.doesNotMatch(successBody.body, /<script>/i);
   const errorBody = renderInstallPage({ message: '<img src=x>', isError: true });
   assert.doesNotMatch(errorBody.body, /<img src=x>/);
 });
