@@ -411,9 +411,9 @@ function decodeSlackEntities(value) {
   let text = String(value || '');
   for (let i = 0; i < 3; i += 1) {
     const decoded = text
-      .replace(/&amp;/g, '&')
       .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>');
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
     if (decoded === text) return decoded;
     text = decoded;
   }
